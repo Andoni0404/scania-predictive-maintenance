@@ -167,6 +167,10 @@ _SUFIJOS = {
     "_ritmo": "ritmo", "_ultimo": "último valor", "_centro_rec": "centro (uso reciente)",
     "_entropia_rec": "entropía (uso reciente)", "_centro": "centro", "_entropia": "entropía",
     "_prop": "proporción",
+    # características de la fase 4 (src/features.py)
+    "_ritmo_rec": "ritmo reciente", "_rel_propio": "reciente vs su historial",
+    "_rel_aplicacion": "ritmo vs su aplicación", "_centro_cambio": "cambio reciente del centro",
+    "_entropia_cambio": "cambio reciente de la entropía", "_usa": "lo usa (sí/no)",
 }
 
 

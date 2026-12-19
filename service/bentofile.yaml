@@ -1,0 +1,18 @@
+# Empaquetado del servicio con BentoML (opcional: para servir en local basta con `bentoml serve`)
+# Construir el Bento desde la raíz del repo:  bentoml build -f service/bentofile.yaml .
+service: "service.service:PrediccionComponenteX"
+description: "Predicción del riesgo de fallo del componente X (SCANIA Component X Dataset)"
+labels:
+  proyecto: scania-predictive-maintenance
+include:
+  - "service/*.py"
+  - "src/*.py"
+models:
+  - scania_componente_x:latest
+python:
+  packages:
+    - pandas>=2.2
+    - pyarrow>=15
+    - numpy>=1.26
+    - scikit-learn>=1.4
+    - joblib

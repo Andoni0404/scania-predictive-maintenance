@@ -455,7 +455,7 @@ def pagina_umbral():
     t["% flota"] = (t["camiones"] / len(y) * 100).round(1)
     a, b = st.columns([1.3, 1])
     fig, ax = fig_ax(6, 3.5)
-    ax.bar([f"{EMOJI[k]} {k}" for k in t.index], t["tasa (%)"], color=list(COLORES.values()))
+    ax.bar([k.capitalize() for k in t.index], t["tasa (%)"], color=list(COLORES.values()))
     ax.axhline((y > 0).mean() * 100, color="grey", ls="--", label="Media")
     ax.set(ylabel="% con fallo próximo", title="Tasa de fallo por color")
     ax.legend()

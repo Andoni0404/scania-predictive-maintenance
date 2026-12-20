@@ -53,6 +53,37 @@ El proyecto recorre el ciclo completo de un caso real de Industria 4.0: ingesta 
 
 ---
 
+## 🧪 Hipótesis del proyecto
+
+Las hipótesis se plantearon en la entrega E3, antes de ver los datos, y se contrastan en los notebooks:
+
+| # | Hipótesis | Resultado | Evidencia |
+|:---:|---|:---:|---|
+| **H1** | Los camiones que fallan acumulan uso más rápido | ✅ **Se confirma**<br><sub>efecto pequeño</sub> | 6 de 8 contadores crecen más rápido (δ de Cliff 0,20-0,31). Con uso intenso hay 2,4 veces más reparaciones y el componente falla antes (`03_eda` B3, `07_perfiles`) |
+| **H2** | Antes del fallo, el uso se desplaza a los intervalos extremos de los histogramas | 🟡 **Parcialmente** | El uso se desplaza hacia condiciones **más exigentes** (aceite y refrigerante más calientes, más rpm), no a ambos extremos salvo en la velocidad; efectos pequeños (`03_eda` B3) |
+| **H3** | Las variables de tendencia predicen mejor que los acumulados | ❌ **No se confirma** | Los camiones que fallan son distintos durante todo el periodo, pero apenas cambian al acercarse al fallo; el modelo detecta igual los fallos cercanos que los lejanos (`03_eda` B4, `06_evaluacion`) |
+| **H4** | La configuración del camión influye en el riesgo | ✅ **Se confirma**<br><sub>efecto débil</sub> | Todas las especificaciones se asocian al fallo (V de Cramér ≤ 0,11), con tasas del ~2 % al ~20 %; el uso intenso castiga más a ciertos motores (`03_eda` B1, `07_perfiles` 5b) |
+| **H5** | Un modelo reduce el coste frente a no avisar nunca | ✅ **Se confirma** | 31 % de ahorro en test, IC 95 %: 19-40 % (`06_evaluacion`) |
+
+> **En una frase:** el uso y la configuración del camión influyen en el riesgo y el modelo ahorra coste, pero no hay una señal de degradación justo antes del fallo. Por eso el modelo identifica **qué** camiones tienen riesgo, no **cuándo** van a fallar, y el modelo de 5 clases (ventanas de tiempo) queda como trabajo futuro.
+
+<table>
+<tr>
+<td width="50%"><img src="reports/figures/eda_B3_ritmos.png" alt="H1"><p align="center"><sub><b>H1 ✅</b> · Los que fallan usan más el motor: ritmo de cada contador, reparados frente a no reparados</sub></p></td>
+<td width="50%"><img src="reports/figures/eda_B3_histogramas.png" alt="H2"><p align="center"><sub><b>H2 🟡</b> · Diferencia de uso por intervalo: más tiempo en condiciones exigentes</sub></p></td>
+</tr>
+<tr>
+<td width="50%"><img src="reports/figures/eda_B4_precursores.png" alt="H3"><p align="center"><sub><b>H3 ❌</b> · Alineados al fallo: las líneas van separadas pero paralelas, sin una "rampa" antes del fallo</sub></p></td>
+<td width="50%"><img src="reports/figures/07_perfil_x_configuracion.png" alt="H4"><p align="center"><sub><b>H4 ✅</b> · Tasa de reparación por motor y aplicación según el perfil de uso</sub></p></td>
+</tr>
+<tr>
+<td width="50%"><img src="reports/figures/06_bootstrap.png" alt="H5"><p align="center"><sub><b>H5 ✅</b> · Ahorro en test en 2.000 remuestreos: el intervalo no toca el 0</sub></p></td>
+<td width="50%"><img src="reports/figures/06_fallos_detectados.png" alt="H3 refuerzo"><p align="center"><sub><b>H3 (refuerzo)</b> · El modelo detecta por igual los fallos cercanos y los lejanos</sub></p></td>
+</tr>
+</table>
+
+---
+
 ## 🔄 Cómo funciona
 
 ```mermaid
@@ -159,7 +190,7 @@ Desde la raíz del repo, en este orden:
 
 ## 🏷️ Nombres ilustrativos
 
-Scania publica las variables anonimizadas (`171_0`, `459_15`, `Spec_7`…). Para que los gráficos y la app se lean mejor, `src/nombres.py` les da **nombres, rangos y unidades ilustrativos** (por ejemplo, `459` → "Temp. refrigerante"), con el visto bueno del profesor. **No son el significado real:** los datos y los modelos usan siempre los IDs originales, y las conclusiones se apoyan en el comportamiento de cada variable, no en su nombre.
+Scania publica las variables anonimizadas (`171_0`, `459_15`, `Spec_7`…). Para que los gráficos y la app se lean mejor, `src/nombres.py` les da **nombres, rangos y unidades ilustrativos** (por ejemplo, `459` → "Temp. refrigerante"). **No son el significado real:** los datos y los modelos usan siempre los IDs originales, y las conclusiones se apoyan en el comportamiento de cada variable, no en su nombre.
 
 ## 📁 Estructura del repositorio
 

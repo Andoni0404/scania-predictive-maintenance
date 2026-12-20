@@ -505,11 +505,11 @@ def seccion_red_neuronal():
 
     resultados = pd.DataFrame({
         "Coste (validación)": [33565, 34067, 35481, 57400],
-        "AUC (validación)": [0.728, 0.729, 0.712, np.nan],
+        "AUC (validación)": ["0,728", "0,729", "0,712", "—"],
         "Fallos detectados (validación)": ["84 %", "79 %", "81 %", "0 %"],
         "Coste (test)": [38805, 36538, 38465, 56100],
         "Ahorro (test)": ["31 %", "35 %", "31 %", "—"],
-        "AUC (test)": [0.699, 0.708, 0.700, np.nan],
+        "AUC (test)": ["0,699", "0,708", "0,700", "—"],
     }, index=["Random Forest (elegido)", "Red recurrente GRU, 16 lecturas", "Red con 1 lectura (control)",
               "No avisar nunca"])
     st.dataframe(resultados)

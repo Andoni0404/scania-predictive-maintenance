@@ -53,6 +53,42 @@ El proyecto recorre el ciclo completo de un caso real de Industria 4.0: ingesta 
 
 ---
 
+## 🎯 El problema
+
+Un camión parado por una avería imprevista cuesta mucho más que una revisión planificada: grúa, carga retrasada, taller de urgencia. El **mantenimiento predictivo** usa los datos que el propio camión registra para avisar *antes* de que algo falle. Scania ha publicado datos reales de un componente del motor, anonimizado como **componente X**, y plantea el reto de predecir en qué ventana de tiempo está cada camión respecto a su próxima reparación.
+
+**Lo que decide si un modelo es bueno no es la exactitud, sino el coste.** Scania define una matriz de costes en la que no avisar de un fallo es entre 20 y 70 veces más caro que avisar de más:
+
+| Real \ Predicho | 0 (> 48) | 1 (48-24) | 2 (24-12) | 3 (12-6) | 4 (< 6) |
+|---|:---:|:---:|:---:|:---:|:---:|
+| **0** · más de 48 time_step para el fallo | 0 | 7 | 8 | 9 | 10 |
+| **1** · entre 48 y 24 | 200 | 0 | 7 | 8 | 9 |
+| **2** · entre 24 y 12 | 300 | 200 | 0 | 7 | 8 |
+| **3** · entre 12 y 6 | 400 | 300 | 200 | 0 | 7 |
+| **4** · menos de 6 | 500 | 400 | 300 | 200 | 0 |
+
+Por debajo de la diagonal están los avisos tardíos o inexistentes (caros); por encima, los avisos de más o antes de tiempo (baratos). La referencia que hay que batir es **no avisar nunca**: 56.100 de coste en test. Por eso un modelo con un 97 % de exactitud puede ser inútil (el que nunca avisa la tiene) y uno que avisa de más puede ser muy bueno.
+
+## 🗂️ Los datos
+
+*SCANIA Component X Dataset* (Scania CV AB y Universidad de Estocolmo, CC BY 4.0), publicado con el artículo de Kharazian et al. (2025) en *Scientific Data*.
+
+| Fichero | Contenido |
+|---|---|
+| **Lecturas operativas** | Lecturas periódicas de cada camión (1,1 M en train): **8 contadores** acumulados y **6 histogramas** acumulados (105 columnas en total), con `time_step` como tiempo de uso del componente |
+| **Especificaciones** | 8 características de configuración del camión (`Spec_0`…`Spec_7`), categóricas |
+| **Etiquetas** | En train: tiempo hasta el final de la observación y si hubo reparación (los que no, están **censurados**). En validación y test: la clase 0-4 de la **última lectura**, con cada camión cortado en un punto al azar |
+
+| | Camiones | Con reparación o fallo próximo |
+|---|---:|---:|
+| Train | 23.550 | 9,6 % reparados |
+| Validación | 5.046 | 2,7 % con fallo en < 48 time_step |
+| Test | 5.045 | 2,8 % con fallo en < 48 time_step |
+
+Las variables están **anonimizadas**: no se sabe qué mide cada contador ni histograma. El desbalance es fuerte y los datos están censurados, dos de las dificultades típicas de los datos industriales reales.
+
+---
+
 ## 🧪 Hipótesis del proyecto
 
 Las hipótesis se plantearon en la entrega E3, antes de ver los datos, y se contrastan en los notebooks:
@@ -81,6 +117,58 @@ Las hipótesis se plantearon en la entrega E3, antes de ver los datos, y se cont
 <td width="50%"><img src="reports/figures/06_fallos_detectados.png" alt="H3 refuerzo"><p align="center"><sub><b>H3 (refuerzo)</b> · El modelo detecta por igual los fallos cercanos y los lejanos</sub></p></td>
 </tr>
 </table>
+
+---
+
+## 🛠️ Metodología y decisiones clave
+
+| Decisión | Por qué |
+|---|---|
+| **Todas las particiones se separan por camión** (validación cruzada con `StratifiedGroupKFold`) | Las lecturas de un mismo camión se parecen mucho: si un camión está en entrenamiento y en validación a la vez, el modelo acierta por haberlo memorizado |
+| **Train se corta en puntos al azar** (5 cortes por camión para la clase 0 y todas las filas cercanas al fallo) | Validación y test muestran a cada camión cortado al azar; train tiene que parecerse a lo que el modelo verá después |
+| **Se quitan las variables que delatan cómo se construyó train**: duración del historial, número de lecturas y `time_step` | En train, "historial corto" o "lectura tardía" equivalen a "fallo", pero en validación no. Con `time_step` el AUC en la CV de train era 0,86 y en validación 0,60; sin él, 0,79 y 0,70 |
+| **Modelo binario** (¿fallo en las próximas 48 time_step?) en lugar de 5 clases | El EDA no encontró señal de *cuándo* falla (H3); separar las ventanas de 6, 12 o 24 time_step sería casi aleatorio |
+| **El umbral se elige para minimizar el coste de Scania**, en validación | Con un 2,7 % de fallos, el umbral de 0,5 no tiene sentido; avisar se traduce a la clase 4, la opción más prudente con esta matriz |
+| **Test se usa una sola vez** (`06_evaluacion`), con los puntos de operación fijados antes | Si se elige el modelo mirando test, el resultado final sale optimista |
+| **Sin búsqueda intensiva de hiperparámetros** (8 combinaciones) | Con 137 fallos en validación, las diferencias entre configuraciones parecidas son ruido |
+
+**Características (`04_caracteristicas`, 137 en el modelo final):** ritmo de cada contador (de toda la vida y de las últimas 5 lecturas), forma de cada histograma (proporciones, centro y entropía, y su cambio reciente), ritmo relativo al propio historial y a los camiones de la misma aplicación, y especificaciones (one-hot). Se descartan las redundantes (ρ ≥ 0,96 o V de Cramér ≥ 0,82) y los intervalos casi vacíos.
+
+### Modelos comparados (validación)
+
+| Modelo | Coste | Ahorro frente a no avisar | ROC-AUC | Fallos detectados |
+|---|---:|---:|---:|---:|
+| No avisar nunca | 57.400 | — | — | 0 % |
+| Regresión logística (con `time_step`, atajo) | 40.263 | 30 % | 0,60 | 76 % |
+| Regresión logística | 36.075 | 37 % | 0,70 | 65 % |
+| XGBoost | 33.967 | 41 % | 0,72 | 71 % |
+| **Random Forest** (elegido) | **33.565** | **42 %** | **0,73** | **84 %** |
+| Random Forest con 40 variables | 35.050 | 39 % | 0,71 | — |
+| Random Forest ajustado (8 combinaciones) | 33.904 | 41 % | 0,74 | — |
+
+Random Forest y XGBoost empatan en la práctica (402 de diferencia, menos que un fallo sin avisar) y superan a la logística. Se elige el Random Forest por ir ligeramente por delante y ser más fácil de explicar. Reducir variables o ajustar hiperparámetros no mejora el coste de forma significativa. En **test**, el modelo elegido ahorra un **31 %** (IC 95 %: 19-40 %): validación era optimista en unos 10 puntos, como es de esperar cuando se eligen ahí el modelo y el umbral.
+
+<p align="center">
+<img src="reports/figures/05_capacidad.png" width="80%" alt="Coste y fallos detectados según el porcentaje de flota avisada">
+<br><sub>Cuantos más camiones se revisan, más fallos se detectan; el coste baja hasta cerca de la mitad de la flota y después vuelve a subir</sub>
+</p>
+
+---
+
+## 💡 Recomendaciones para Scania
+
+1. **Usar el semáforo para ordenar las revisiones** según la capacidad del taller: atender primero los rojos (en ellos falla el 11 % de los camiones) y naranjas; con un 23 % de la flota se cubre casi la mitad de los fallos.
+2. **Revisión preventiva por perfil de uso**, además del aviso camión a camión: hacia los ~170 time_step con uso intenso y los ~280 con uso ligero, y antes en las combinaciones de más riesgo (motores Cat5 y Cat10 con uso intenso).
+3. **Cerrar el ciclo con el taller:** registrar qué se encuentra en cada revisión avisada, para ajustar la matriz de costes real y, a la larga, distinguir modos de fallo.
+4. **Reentrenar periódicamente y vigilar la deriva de los datos**: nuevas aplicaciones, rutas o normativa cambian el uso de la flota.
+
+## ⚠️ Limitaciones y trabajo futuro
+
+- **La señal es débil:** ROC-AUC de 0,70 y solo un 4-6 % de los avisos acaban en fallo. Con esta matriz de costes compensa, pero un taller tendría que asumir muchas revisiones sin hallazgo.
+- **Variables anonimizadas:** los nombres de la app son ilustrativos, así que las conclusiones se apoyan en el comportamiento de las variables, no en su significado físico.
+- **No hay modos de fallo:** el dataset solo registra "reparación del componente X", así que se puede decir *qué* camiones tienen riesgo, no *por qué* fallan. Las posibles causas quedan como hipótesis para validar con el taller.
+- **Pocos fallos en validación y test** (~140): las métricas tienen intervalos de confianza amplios.
+- **Trabajo futuro:** modelo de 5 clases con modelos de series temporales o de supervivencia (por ejemplo, Cox o *random survival forests*), explicación por camión (SHAP) en la app y validación con datos de taller.
 
 ---
 
@@ -210,6 +298,12 @@ service/           API de BentoML (service.py, guardar_modelo.py, probar_api.py,
 app/               App de Streamlit (app.py)
 reports/figures/   Figuras generadas por los notebooks y capturas de la app
 ```
+
+
+## 📚 Referencias
+
+- Kharazian, Z., Lindgren, T., Magnússon, S., Steinert, O. y Andersson Reyna, O. (2025). *SCANIA Component X dataset: a real-world multivariate time series dataset for predictive maintenance.* Scientific Data, 12. https://doi.org/10.1038/s41597-025-04802-6
+- Dataset: https://doi.org/10.5878/bnh5-ka77 (Swedish National Data Service, CC BY 4.0)
 
 <div align="center">
 <sub>Datos: SCANIA Component X Dataset, © Scania CV AB y Universidad de Estocolmo, CC BY 4.0.</sub>

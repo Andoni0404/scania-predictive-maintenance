@@ -39,7 +39,7 @@ El proyecto recorre el ciclo completo de un caso real de Industria 4.0: ingesta 
 
 **Lo que hemos aprendido**
 
-- 🎯 **La señal está en *quién* es el camión, no en *cuándo* va a fallar.** Los que fallan usan más el motor y lo tienen más tiempo caliente durante toda su vida, pero apenas cambian justo antes del fallo. Por eso el modelo es binario (¿fallo en las próximas 48 time_step?) y el de 5 clases queda como trabajo futuro.
+- 🎯 **La señal está en *quién* es el camión, no en *cuándo* va a fallar.** Los que fallan usan más el motor y lo tienen más tiempo caliente durante toda su vida, pero apenas cambian justo antes del fallo. Lo confirma una **red recurrente (GRU) optimizada con Optuna** que lee las lecturas una a una: empata con el Random Forest y tampoco detecta mejor los fallos inminentes. Por eso el modelo es binario (¿fallo en las próximas 48 time_step?) y el de 5 clases queda como trabajo futuro.
 - 🕳️ **Detectamos y evitamos dos atajos** que inflaban los resultados en entrenamiento: la duración del historial (EDA, A8) y `time_step`. Al quitar este último, el AUC en validación sube de 0,60 a 0,70.
 - ⚖️ **Con la matriz de Scania, el mínimo coste avisa a cerca de la mitad de la flota** (avisar de más cuesta 7-10; no avisar, 200-500). Por eso la app permite elegir el punto de operación según la capacidad del taller, con un **semáforo** que ordena el riesgo.
 - 🔥 **El uso intenso desgasta antes el componente**, y castiga sobre todo a ciertos motores (Cat5 y Cat10 llegan al 23-30 % de reparaciones). Recomendación: **revisión preventiva por perfil de uso** (~170 time_step con uso intenso, ~280 con uso ligero) y, entre medias, el semáforo del modelo.
@@ -97,7 +97,7 @@ Las hipótesis se plantearon en la entrega E3, antes de ver los datos, y se cont
 |:---:|---|:---:|---|
 | **H1** | Los camiones que fallan acumulan uso más rápido | ✅ **Se confirma**<br><sub>efecto pequeño</sub> | 6 de 8 contadores crecen más rápido (δ de Cliff 0,20-0,31). Con uso intenso hay 2,4 veces más reparaciones y el componente falla antes (`03_eda` B3, `07_perfiles`) |
 | **H2** | Antes del fallo, el uso se desplaza a los intervalos extremos de los histogramas | 🟡 **Parcialmente** | El uso se desplaza hacia condiciones **más exigentes** (aceite y refrigerante más calientes, más rpm), no a ambos extremos salvo en la velocidad; efectos pequeños (`03_eda` B3) |
-| **H3** | Las variables de tendencia predicen mejor que los acumulados | ❌ **No se confirma** | Los camiones que fallan son distintos durante todo el periodo, pero apenas cambian al acercarse al fallo; el modelo detecta igual los fallos cercanos que los lejanos (`03_eda` B4, `06_evaluacion`) |
+| **H3** | Las variables de tendencia predicen mejor que los acumulados | ❌ **No se confirma** | Los camiones que fallan son distintos durante todo el periodo, pero apenas cambian al acercarse al fallo; el modelo detecta igual los fallos cercanos que los lejanos. Ni una red recurrente que lee las últimas 16 lecturas encuentra la señal: empata con el RF y no destaca en los fallos inminentes (`03_eda` B4, `06_evaluacion`, `08_secuencias`) |
 | **H4** | La configuración del camión influye en el riesgo | ✅ **Se confirma**<br><sub>efecto débil</sub> | Todas las especificaciones se asocian al fallo (V de Cramér ≤ 0,11), con tasas del ~2 % al ~20 %; el uso intenso castiga más a ciertos motores (`03_eda` B1, `07_perfiles` 5b) |
 | **H5** | Un modelo reduce el coste frente a no avisar nunca | ✅ **Se confirma** | 31 % de ahorro en test, IC 95 %: 19-40 % (`06_evaluacion`) |
 
@@ -114,7 +114,7 @@ Las hipótesis se plantearon en la entrega E3, antes de ver los datos, y se cont
 </tr>
 <tr>
 <td width="50%"><img src="reports/figures/06_bootstrap.png" alt="H5"><p align="center"><sub><b>H5 ✅</b> · Ahorro en test en 2.000 remuestreos: el intervalo no toca el 0</sub></p></td>
-<td width="50%"><img src="reports/figures/06_fallos_detectados.png" alt="H3 refuerzo"><p align="center"><sub><b>H3 (refuerzo)</b> · El modelo detecta por igual los fallos cercanos y los lejanos</sub></p></td>
+<td width="50%"><img src="reports/figures/08_h3_validacion.png" alt="H3 refuerzo"><p align="center"><sub><b>H3 (prueba fuerte)</b> · Ni la red recurrente detecta mejor los fallos inminentes: los tres modelos, casi iguales en cada clase</sub></p></td>
 </tr>
 </table>
 
@@ -145,8 +145,12 @@ Las hipótesis se plantearon en la entrega E3, antes de ver los datos, y se cont
 | **Random Forest** (elegido) | **33.565** | **42 %** | **0,73** | **84 %** |
 | Random Forest con 40 variables | 35.050 | 39 % | 0,71 | — |
 | Random Forest ajustado (8 combinaciones) | 33.904 | 41 % | 0,74 | — |
+| Red recurrente GRU, 16 lecturas (Optuna, 3 semillas) | 34.067 | 41 % | 0,73 | 79 % |
+| Red con 1 lectura (control) | 35.481 | 38 % | 0,71 | 81 % |
 
 Random Forest y XGBoost empatan en la práctica (402 de diferencia, menos que un fallo sin avisar) y superan a la logística. Se elige el Random Forest por ir ligeramente por delante y ser más fácil de explicar. Reducir variables o ajustar hiperparámetros no mejora el coste de forma significativa. En **test**, el modelo elegido ahorra un **31 %** (IC 95 %: 19-40 %): validación era optimista en unos 10 puntos, como es de esperar cuando se eligen ahí el modelo y el umbral.
+
+**Red neuronal de secuencias (`08_secuencias`).** Como prueba más exigente de la H3, una GRU lee las últimas 16 lecturas de cada camión (ritmos y forma del uso entre lecturas, sin `time_step`). Optuna ajusta sus hiperparámetros sobre un 20 % de los camiones de train, nunca sobre validación, y llega a una **meseta** (las 10 mejores combinaciones, en 0,858-0,859). La red **empata con el Random Forest** sin ninguna variable hecha a mano, y supera a la misma red viendo solo la última lectura en las 3 semillas (+0,017 de AUC). La evolución reciente aporta algo, pero no anticipa el fallo inminente. En test ahorra un 35 % frente al 31 % del RF, pero la diferencia no es significativa (IC 95 % de la diferencia de coste: −6.416 a +1.983). **El Random Forest sigue siendo el modelo final:** el modelo se elige en validación, y ahí empatan.
 
 <p align="center">
 <img src="reports/figures/05_capacidad.png" width="80%" alt="Coste y fallos detectados según el porcentaje de flota avisada">
@@ -168,7 +172,8 @@ Random Forest y XGBoost empatan en la práctica (402 de diferencia, menos que un
 - **Variables anonimizadas:** los nombres de la app son ilustrativos, así que las conclusiones se apoyan en el comportamiento de las variables, no en su significado físico.
 - **No hay modos de fallo:** el dataset solo registra "reparación del componente X", así que se puede decir *qué* camiones tienen riesgo, no *por qué* fallan. Las posibles causas quedan como hipótesis para validar con el taller.
 - **Pocos fallos en validación y test** (~140): las métricas tienen intervalos de confianza amplios.
-- **Trabajo futuro:** modelo de 5 clases con modelos de series temporales o de supervivencia (por ejemplo, Cox o *random survival forests*), explicación por camión (SHAP) en la app y validación con datos de taller.
+- **El techo lo ponen los datos, no el modelo:** un Random Forest y una red recurrente optimizada llegan al mismo AUC (0,73 en validación). Para anticipar *cuándo* falla haría falta otra información: sensores del propio componente, lecturas más frecuentes o datos de taller.
+- **Trabajo futuro:** modelos de supervivencia (por ejemplo, Cox o *random survival forests*) para estimar el tiempo hasta el fallo, explicación por camión (SHAP) en la app y validación con datos de taller.
 
 ---
 
@@ -183,6 +188,7 @@ flowchart LR
     E --> F[05 Modelado<br>Logística · RF · XGBoost]
     F --> G[06 Evaluación<br>test · coste · bootstrap]
     D --> H[07 Perfiles<br>K-Means + PCA]
+    E --> K[08 Secuencias<br>GRU + Optuna]
     F --> I[[BentoML<br>API /predecir]]
     I --> J[Streamlit<br>app interactiva]
     D --> J
@@ -245,10 +251,11 @@ Desde la raíz del repo, en este orden:
 | 5 | Notebook `05_modelado` | `models/modelo_final.joblib` (Pipeline, umbrales y semáforo) |
 | 6 | Notebook `06_evaluacion` | Resultados en test (se mira una sola vez) |
 | 7 | Notebook `07_perfiles` | Perfiles de uso (K-Means + PCA) |
-| 8 | `python -m service.guardar_modelo` | Modelo empaquetado en el *model store* de BentoML |
-| 9 | `bentoml serve service.service:PrediccionComponenteX` | API en http://localhost:3000 (documentación Swagger) |
-| 10 | `python -m service.probar_api` *(con la API arrancada)* | Comprueba la reproducibilidad y crea CSV de ejemplo |
-| 11 | `streamlit run app/app.py` *(con la API arrancada)* | App en http://localhost:8501 |
+| 8 | Notebook `08_secuencias` *(opcional, unos 45 min en CPU)* | Red recurrente (GRU + Optuna) y `models/red_secuencias.pt` |
+| 9 | `python -m service.guardar_modelo` | Modelo empaquetado en el *model store* de BentoML |
+| 10 | `bentoml serve service.service:PrediccionComponenteX` | API en http://localhost:3000 (documentación Swagger) |
+| 11 | `python -m service.probar_api` *(con la API arrancada)* | Comprueba la reproducibilidad y crea CSV de ejemplo |
+| 12 | `streamlit run app/app.py` *(con la API arrancada)* | App en http://localhost:8501 |
 
 > 💡 En Windows, arranca BentoML tras `$env:BENTOML_DO_NOT_TRACK="true"` para desactivar la telemetría.
 
@@ -265,6 +272,7 @@ Desde la raíz del repo, en este orden:
 | `05_modelado` | Regresión logística, Random Forest y XGBoost con validación cruzada agrupada por camión; descarte de atajos; umbral de mínimo coste; capacidad del taller; reducción de características y ajuste de hiperparámetros |
 | `06_evaluacion` | Evaluación única en test: coste, métricas, confusión, ROC, semáforo, intervalos de confianza (bootstrap), tiempos y paso a producción |
 | `07_perfiles` | Aprendizaje no supervisado: K-Means (codo y silhouette) y PCA; tasa de fallo y supervivencia por perfil de uso; revisión preventiva |
+| `08_secuencias` | Red recurrente (GRU) sobre las últimas 16 lecturas, hiperparámetros con Optuna, control con una sola lectura y 3 semillas; prueba fuerte de la H3 y comparación con el Random Forest en validación y test |
 
 ## 🔌 API (BentoML)
 
@@ -285,7 +293,7 @@ Scania publica las variables anonimizadas (`171_0`, `459_15`, `Spec_7`…). Para
 ```
 data/raw/          CSV originales (fuera de git)
 data/processed/    Parquet, tablas del EDA y características del modelo (fuera de git)
-notebooks/         01_ingesta … 07_perfiles
+notebooks/         01_ingesta … 08_secuencias
 src/
   data.py          Rutas, carga de datos, columnas y matriz de costes de Scania
   cleaning.py      Limpieza (Cleaner, ajustada en train y guardada en JSON)

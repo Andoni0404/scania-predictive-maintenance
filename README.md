@@ -223,7 +223,7 @@ La app separa a sus **dos usuarios**: el bloque de **operación** es lo que usar
 | **Análisis** (datos) | 🔎 Exploración de la flota | Distribución de cada variable en camiones reparados y no reparados, correlaciones y tasa de fallo por especificación, con filtros |
 | | ⏱️ Fallos en el tiempo | Curvas de supervivencia por grupos y evolución de las variables antes del fallo |
 | | 🧩 Perfiles de uso | K-Means interactivo (K y variables a elegir) con silhouette, PCA y tasa de fallo por perfil |
-| | 🤖 Entrenar y comparar modelos | Entrenar Random Forest, XGBoost o regresión logística con los parámetros elegidos y compararlos con el coste de Scania; resultados de la red neuronal de secuencias (08) |
+| | 🤖 Entrenar y comparar modelos | Entrenar Random Forest, XGBoost o regresión logística con los hiperparámetros elegidos y con opciones de **ingeniería de características** (escalado, PCA, selección de variables, con o sin `time_step` y con o sin tendencia reciente); ver coste, precision, recall, F1, matriz de confusión, curva ROC y umbral, y comparar todos los entrenados. Incluye los resultados de la red neuronal de secuencias (08) |
 
 ---
 

@@ -40,6 +40,10 @@ MOD = data.PROCESSED / "modelo"
 COLORES = {"rojo": "#e74c3c", "naranja": "#f39c12", "amarillo": "#f1c40f", "verde": "#27ae60"}
 EMOJI = {"rojo": "🔴", "naranja": "🟠", "amarillo": "🟡", "verde": "🟢"}
 COLOR_FALLO = {0: "#6baed6", 1: "#e6550d"}
+# Opciones de ingeniería de características de la página de modelos
+ESCALADOS = ["Estándar + corrección de asimetría (proyecto)", "Solo estándar", "Sin escalar"]
+ESCALADO_CORTO = dict(zip(ESCALADOS, ["escalado proyecto", "escalado estándar", "sin escalar"]))
+RECIENTES = ("_ritmo_rec", "_rel_propio", "_cambio")
 # Tasa de fallo próximo por color del semáforo, medida en test (notebook 06)
 TASA_SEMAFORO = {"rojo": 11.3, "naranja": 4.8, "amarillo": 3.1, "verde": 1.5}
 RITMOS = [f"{c}_ritmo" for c in data.COUNTERS]
@@ -314,10 +318,13 @@ def pagina_modelos():
     st.markdown("Entrena un modelo binario (*¿fallará en las próximas 48 time_step?*) con los parámetros que elijas. "
                 "Se entrena con una muestra de **camiones** de train y se evalúa en **validación** con el coste de Scania; "
                 "el umbral se elige para minimizar ese coste.")
+    from sklearn.compose import ColumnTransformer
+    from sklearn.decomposition import PCA
     from sklearn.ensemble import RandomForestClassifier
+    from sklearn.impute import SimpleImputer
     from sklearn.linear_model import LogisticRegression
-    from sklearn.metrics import roc_auc_score
     from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
     tr, va = caracteristicas("train"), caracteristicas("validation")
     todas = [c for c in tr.columns if c not in ("vehicle_id", "class_label")]
@@ -346,11 +353,39 @@ def pagina_modelos():
             lr = c[2].select_slider("Tasa de aprendizaje", [0.01, 0.03, 0.05, 0.1, 0.2], value=0.05)
         else:
             C_reg = c[0].select_slider("Regularización C", [0.01, 0.1, 1.0, 10.0], value=1.0)
+        st.markdown("**Ingeniería de características**")
+        c = st.columns(3)
+        escalado = c[0].selectbox(
+            "Escalado", ESCALADOS,
+            help="El del proyecto escala y corrige la asimetría de los ritmos (Yeo-Johnson). A los árboles el "
+                 "escalado les da igual; a la regresión logística, no.")
+        reduccion = c[1].selectbox(
+            "Reducción de dimensión", ["Ninguna", "PCA 20 componentes", "PCA 10 componentes"],
+            help="La PCA se aplica después de escalar y codificar las especificaciones (one-hot).")
+        recientes = c[2].checkbox(
+            "Variables de tendencia reciente", value=True,
+            help="Ritmo de las últimas 5 lecturas, relación con el propio historial del camión y cambio en la "
+                 "forma del uso: las variables de retardo y estadísticos móviles.")
         enviado = st.form_submit_button("Entrenar y evaluar", type="primary")
+
+    with st.expander("Qué esperar de cada opción (resultados de los notebooks 04 y 05)"):
+        st.markdown(
+            "- **`time_step`:** es un atajo de cómo se construyó train. Sube el AUC en train y lo hunde en validación "
+            "(0,60 frente a 0,70 con la logística).\n"
+            "- **Escalado:** a los árboles (Random Forest, XGBoost) no les afecta, porque solo comparan umbrales. A la "
+            "regresión logística sí: sin escalar converge mal y pierde AUC.\n"
+            "- **PCA:** mezcla las variables en componentes. Reduce dimensión, pero se pierde la interpretación y a los "
+            "árboles no les ayuda, porque ya eligen ellos las variables útiles.\n"
+            "- **Selección (top 40 / top 20):** con menos variables, el coste sube poco (35.050 y 35.315 frente a "
+            "33.565 con el Random Forest).\n"
+            "- **Tendencia reciente:** quitarla cambia poco, coherente con la H3. La señal está en *quién* es el "
+            "camión, no en lo que acaba de cambiar.")
 
     if enviado:
         cols = {"Todas sin time_step": sin_ts, "Todas con time_step (atajo)": todas,
                 "Top 40": ranking[:40], "Top 20": ranking[:20]}[variables]
+        if not recientes:
+            cols = [c for c in cols if not c.endswith(RECIENTES)]
         ids = tr["vehicle_id"].drop_duplicates().sample(frac=frac / 100, random_state=0)
         sub = tr[tr["vehicle_id"].isin(ids)]
         y = (sub["class_label"] > 0).astype(int)
@@ -365,7 +400,22 @@ def pagina_modelos():
                                 eval_metric="logloss", n_jobs=-1, random_state=42)
         else:
             clf = LogisticRegression(C=C_reg, max_iter=2000, class_weight="balanced")
-        modelo = Pipeline([("prepro", crear_preprocesador(cols)), ("modelo", clf)])
+        if escalado == ESCALADOS[0]:
+            prepro = crear_preprocesador(cols)
+        else:
+            num = [c for c in cols if c not in SPECS]
+            pasos = [("nulos", SimpleImputer(strategy="median"))]
+            if escalado == ESCALADOS[1]:
+                pasos.append(("escala", StandardScaler()))
+            prepro = ColumnTransformer(
+                [("num", Pipeline(pasos), num),
+                 ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False),
+                  [c for c in cols if c in SPECS])],
+                verbose_feature_names_out=False)
+        pasos = [("prepro", prepro)]
+        if reduccion != "Ninguna":
+            pasos.append(("pca", PCA(n_components=int(reduccion.split()[1]), random_state=42)))
+        modelo = Pipeline(pasos + [("modelo", clf)])
         with st.spinner(f"Entrenando {algoritmo} con {len(sub):,} filas…".replace(",", ".")):
             t0 = time.perf_counter()
             modelo.fit(sub[cols], y)
@@ -374,23 +424,38 @@ def pagina_modelos():
         p = modelo.predict_proba(va[cols])[:, 1]
         u, tabla_u = ev.umbral_optimo(y_val, p)
         pred = ev.binario_a_clase(p >= u)
-        m = ev.metricas(y_val, pred, p, nombre=f"{algoritmo} · {variables} · {frac} %")
-        m.update({"umbral": u, "entrenamiento (s)": round(t_fit, 1)})
+        nombre = " · ".join([algoritmo, variables, ESCALADO_CORTO[escalado]]
+                            + ([reduccion.replace(" componentes", "")] if reduccion != "Ninguna" else [])
+                            + ([] if recientes else ["sin tendencia"]) + [f"{frac} %"])
+        m = ev.metricas(y_val, pred, p, nombre=nombre)
+        m.update({"umbral": u, "entrenamiento (s)": round(t_fit, 1), "variables": len(cols)})
         st.session_state.setdefault("historial", []).append(m)
 
-        c = st.columns(4)
+        c = st.columns(3)
         c[0].metric("Coste en validación", f"{m['coste']:,}".replace(",", "."),
                     f"-{m['ahorro vs no avisar (%)']:.0f} % vs no avisar", delta_color="inverse")
-        c[1].metric("ROC-AUC", f"{m['ROC-AUC']:.3f}")
-        c[2].metric("Fallos detectados", pct(m["recall (fallo)"], 0))
-        c[3].metric("Flota avisada", pct(m["avisos"] / len(y_val), 0))
-        a, b = st.columns(2)
-        fig, ax = fig_ax(5.5, 4.5)
+        c[1].metric("ROC-AUC", f"{m['ROC-AUC']:.3f}".replace(".", ","))
+        c[2].metric("Flota avisada", pct(m["avisos"] / len(y_val), 0))
+        c = st.columns(3)
+        c[0].metric("Precision (fallo)", pct(m["precision (fallo)"]),
+                    help="De los camiones avisados, cuántos fallan de verdad en las próximas 48 time_step")
+        c[1].metric("Recall (fallo)", pct(m["recall (fallo)"], 0),
+                    help="De los camiones que fallan, cuántos se avisan")
+        c[2].metric("F1 (fallo)", f"{m['F1 (fallo)']:.3f}".replace(".", ","),
+                    help="Media armónica de precision y recall")
+        st.caption(f"{len(cols)} variables · {len(sub):,} filas de train · {t_fit:.1f} s de entrenamiento".replace(",", ".")
+                   + ". Precision y F1 son bajas por diseño: la matriz de Scania hace que compense avisar de más "
+                     "(un aviso cuesta 7-10; un fallo sin avisar, 200-500). La métrica que manda es el coste.")
+        a, b, d = st.columns(3)
+        fig, ax = fig_ax(5, 4.5)
         ev.grafico_confusion(y_val, pred, ax=ax)
         a.pyplot(fig)
-        fig, ax = fig_ax(5.5, 4.5)
-        ev.grafico_umbral(tabla_u, ev.coste_baseline(y_val), u, ax=ax)
+        fig, ax = fig_ax(5, 4.5)
+        ev.grafico_roc(y_val, {"Este modelo": p, "Random Forest final": probabilidades("validation")[1]}, ax=ax)
         b.pyplot(fig)
+        fig, ax = fig_ax(5, 4.5)
+        ev.grafico_umbral(tabla_u, ev.coste_baseline(y_val), u, ax=ax)
+        d.pyplot(fig)
         if variables.startswith("Todas con"):
             st.warning("Con `time_step` el modelo aprende un atajo de cómo se construyó train: compara su AUC con el "
                        "de la versión sin él (en el notebook 05: 0,60 frente a 0,70 en validación).")
@@ -399,8 +464,8 @@ def pagina_modelos():
     if hist:
         st.subheader("Comparación de los modelos entrenados en esta sesión")
         h = pd.DataFrame(hist).set_index("modelo")
-        st.dataframe(h[["coste", "ahorro vs no avisar (%)", "ROC-AUC", "recall (fallo)", "precision (fallo)",
-                        "avisos", "umbral", "entrenamiento (s)"]].round(3))
+        st.dataframe(h[["coste", "ahorro vs no avisar (%)", "ROC-AUC", "precision (fallo)", "recall (fallo)",
+                        "F1 (fallo)", "avisos", "umbral", "variables", "entrenamiento (s)"]].round(3))
         fig, ax = fig_ax(9, max(2.5, len(h) * .45))
         ax.barh(h.index, h["coste"], color="#2c7fb8")
         ax.axvline(ev.coste_baseline(va["class_label"].to_numpy()), color="grey", ls="--", label="No avisar nunca")

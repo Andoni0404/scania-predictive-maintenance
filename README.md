@@ -215,7 +215,7 @@ La **API** recibe las lecturas *en bruto* de un camión y aplica exactamente el 
 | 🔎 Exploración de la flota | Distribución de cada variable en camiones reparados y no reparados, correlaciones y tasa de fallo por especificación, con filtros |
 | ⏱️ Fallos en el tiempo | Curvas de supervivencia por grupos y evolución de las variables antes del fallo |
 | 🧩 Perfiles de uso | K-Means interactivo (K y variables a elegir) con silhouette, PCA y tasa de fallo por perfil |
-| 🤖 Entrenar y comparar modelos | Entrenar Random Forest, XGBoost o regresión logística con los parámetros elegidos y compararlos con el coste de Scania |
+| 🤖 Entrenar y comparar modelos | Entrenar Random Forest, XGBoost o regresión logística con los parámetros elegidos y compararlos con el coste de Scania; resultados de la red neuronal de secuencias (08) |
 | 🚦 ¿A cuántos camiones avisar? | Coste, fallos detectados y avisos según la capacidad del taller, y semáforo |
 | 🔮 Predicción (API) | Subir las lecturas de uno o varios camiones y obtener su riesgo a través de BentoML |
 

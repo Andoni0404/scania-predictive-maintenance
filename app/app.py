@@ -34,6 +34,7 @@ st.set_page_config(page_title="Componente X · Scania", page_icon="🚚", layout
 plt.rcParams.update({"figure.dpi": 110, "axes.spines.top": False, "axes.spines.right": False})
 
 EDA = data.PROCESSED / "eda"
+FIGURAS = ROOT / "reports" / "figures"
 MOD = data.PROCESSED / "modelo"
 COLORES = {"rojo": "#e74c3c", "naranja": "#f39c12", "amarillo": "#f1c40f", "verde": "#27ae60"}
 EMOJI = {"rojo": "🔴", "naranja": "🟠", "amarillo": "🟡", "verde": "🟢"}
@@ -105,13 +106,13 @@ def pagina_inicio():
 | **Exploración de la flota** | Cómo son las variables, cómo se relacionan y qué configuraciones fallan más |
 | **Fallos en el tiempo** | Cuándo falla el componente y qué cambia antes del fallo |
 | **Perfiles de uso** | Qué tipos de uso hay (K-Means) y cuál falla más |
-| **Entrenar y comparar modelos** | Entrenar modelos con los parámetros que elijas y compararlos con el coste de Scania |
+| **Entrenar y comparar modelos** | Entrenar modelos con los parámetros que elijas y compararlos con el coste de Scania; resultado de la red neuronal de secuencias |
 | **¿A cuántos camiones avisar?** | Cuánto se ahorra según la capacidad del taller; el semáforo |
 | **Predicción** | Subir las lecturas de un camión y obtener su riesgo con la API de BentoML |
 """)
     st.subheader("Hallazgos principales")
     st.markdown("""
-- **La señal está en *quién* es el camión, no en *cuándo* va a fallar:** los que fallan usan más el motor y lo tienen más tiempo caliente durante toda su vida, pero apenas cambian justo antes del fallo.
+- **La señal está en *quién* es el camión, no en *cuándo* va a fallar:** los que fallan usan más el motor y lo tienen más tiempo caliente durante toda su vida, pero apenas cambian justo antes del fallo. Ni una **red neuronal recurrente** optimizada con Optuna encuentra esa señal: empata con el Random Forest.
 - **Uso intenso = el doble de reparaciones** (10,9 % frente a 4,6 %), y el componente falla **antes**. Con motores Cat5 o Cat10 y uso intenso, la tasa llega al 23-30 %.
 - **El modelo (Random Forest) ahorra un 31 % del coste** en test frente a no avisar nunca. El semáforo ordena bien: en rojo falla el 11 % de los camiones, en verde el 1,5 %.
 - **Se evitaron dos atajos** que inflaban los resultados en train (`time_step` y la duración del historial).
@@ -404,6 +405,58 @@ def pagina_modelos():
         }, index=["Random Forest (elegido)", "Random Forest ajustado", "XGBoost", "RF sin rel_propio",
                   "RF 40 variables", "RF 20 variables", "Logística sin time_step", "Logística con time_step",
                   "No avisar nunca"]))
+    seccion_red_neuronal()
+
+
+def seccion_red_neuronal():
+    """Resultados del notebook 08 (no entrena: la red tarda ~45 min en CPU y no está en producción)."""
+    st.divider()
+    st.header("🧠 Red neuronal de secuencias (notebook 08)")
+    st.markdown(
+        "**¿Encuentra una red neuronal una señal de *cuándo* va a fallar el camión que nuestras variables no recogen?** "
+        "Es la prueba más exigente de la H3. Una **red recurrente (GRU)** lee las **últimas 16 lecturas** del camión una "
+        "a una (ritmo de cada contador y forma del uso entre lecturas, sin `time_step`) junto con sus especificaciones. "
+        "**Optuna** ajustó sus hiperparámetros sobre un 20 % de los camiones de train, nunca sobre validación. "
+        "Como control, la misma red viendo **solo la última lectura**; las dos se entrenan con 3 semillas.")
+    c = st.columns(4)
+    c[0].metric("AUC en validación · GRU", "0,729", "+0,001 frente al RF", delta_color="off")
+    c[1].metric("AUC · red con 1 lectura", "0,712", "-0,017 frente a la GRU", delta_color="off")
+    c[2].metric("Fallos inminentes detectados", "66 %", "68 % el RF", delta_color="off",
+                help="Clase 4 (menos de 6 time_step), avisando al 30 % de la flota con más riesgo")
+    c[3].metric("Ahorro en test · GRU", "35 %", "31 % el RF · no significativo", delta_color="off",
+                help="Diferencia de coste red - RF: -2.267 (IC 95 %: -6.416 a +1.983, incluye el 0)")
+
+    resultados = pd.DataFrame({
+        "Coste (validación)": [33565, 34067, 35481, 57400],
+        "AUC (validación)": [0.728, 0.729, 0.712, np.nan],
+        "Fallos detectados (validación)": ["84 %", "79 %", "81 %", "0 %"],
+        "Coste (test)": [38805, 36538, 38465, 56100],
+        "Ahorro (test)": ["31 %", "35 %", "31 %", "—"],
+        "AUC (test)": [0.699, 0.708, 0.700, np.nan],
+    }, index=["Random Forest (elegido)", "Red recurrente GRU, 16 lecturas", "Red con 1 lectura (control)",
+              "No avisar nunca"])
+    st.dataframe(resultados)
+
+    t1, t2 = st.tabs(["¿Detecta mejor los fallos inminentes? (H3)", "Búsqueda con Optuna"])
+    for pestana, fichero, pie in [
+            (t1, "08_h3_validacion.png", "Si la red viera la degradación antes del fallo, destacaría en la clase 4. "
+                                         "No pasa: los tres modelos detectan casi lo mismo en cada clase."),
+            (t2, "08_optuna.png", "Meseta: las 10 mejores combinaciones dan un AUC de 0,858-0,859 (en camiones de "
+                                  "train reservados). Solo importan la tasa de aprendizaje y el dropout.")]:
+        with pestana:
+            if (FIGURAS / fichero).exists():
+                st.image(str(FIGURAS / fichero))
+            else:
+                st.info(f"Ejecuta el notebook 08 para generar `reports/figures/{fichero}`.")
+            st.caption(pie)
+
+    st.success(
+        "**Conclusión.** Con estos datos se sabe **qué camiones** tienen riesgo, pero no **cuándo** van a fallar. "
+        "Dos enfoques muy distintos (Random Forest con variables hechas a mano y red recurrente sobre las lecturas) "
+        "chocan con el mismo techo: el límite lo ponen los datos. La evolución reciente aporta un poco (+0,017 de "
+        "AUC frente a la red de 1 lectura), pero no anticipa el fallo inminente: **H3 ❌**.\n\n"
+        "**El Random Forest sigue siendo el modelo en producción:** empata en validación, que es donde se elige; la "
+        "ventaja de la red en test no es significativa; y el RF es interpretable.")
 
 
 def pagina_umbral():

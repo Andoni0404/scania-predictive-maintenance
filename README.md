@@ -174,6 +174,7 @@ Random Forest y XGBoost empatan en la práctica (402 de diferencia, menos que un
 - **Pocos fallos en validación y test** (~140): las métricas tienen intervalos de confianza amplios.
 - **El techo lo ponen los datos, no el modelo:** un Random Forest y una red recurrente optimizada llegan al mismo AUC (0,73 en validación). Para anticipar *cuándo* falla haría falta otra información: sensores del propio componente, lecturas más frecuentes o datos de taller.
 - **Trabajo futuro:** modelos de supervivencia (por ejemplo, Cox o *random survival forests*) para estimar el tiempo hasta el fallo, explicación por camión (SHAP) en la app y validación con datos de taller.
+- **Para llevarlo a producción:** puntuar la flota automáticamente cada noche (sin subir CSV), desplegar la API en un contenedor (`bentoml containerize`), vigilar la deriva de los datos, guardar el historial de avisos con lo que encontró el taller para recalibrar, y añadir usuarios y permisos.
 
 ---
 
@@ -205,19 +206,21 @@ La **API** recibe las lecturas *en bruto* de un camión y aplica exactamente el 
 <tr>
 <td width="33%"><img src="reports/figures/app_capacidad.jpg" alt="Capacidad del taller"><p align="center"><sub><b>¿A cuántos camiones avisar?</b><br>Coste y fallos detectados según la capacidad del taller</sub></p></td>
 <td width="33%"><img src="reports/figures/app_perfiles.jpg" alt="Perfiles de uso"><p align="center"><sub><b>Perfiles de uso</b><br>K-Means interactivo con silhouette y PCA</sub></p></td>
-<td width="33%"><img src="reports/figures/app_prediccion.jpg" alt="Predicción con la API"><p align="center"><sub><b>Predicción</b><br>Sube las lecturas de un camión y la API de BentoML devuelve su riesgo</sub></p></td>
+<td width="33%"><img src="reports/figures/app_prediccion.jpg" alt="Predicción con la API"><p align="center"><sub><b>Predicción</b><br>Sube las lecturas de la flota y la API de BentoML devuelve el riesgo de cada camión</sub></p></td>
 </tr>
 </table>
 
-| Página | Qué permite |
-|---|---|
-| 🏠 Inicio | Resumen del problema y de los resultados |
-| 🔎 Exploración de la flota | Distribución de cada variable en camiones reparados y no reparados, correlaciones y tasa de fallo por especificación, con filtros |
-| ⏱️ Fallos en el tiempo | Curvas de supervivencia por grupos y evolución de las variables antes del fallo |
-| 🧩 Perfiles de uso | K-Means interactivo (K y variables a elegir) con silhouette, PCA y tasa de fallo por perfil |
-| 🤖 Entrenar y comparar modelos | Entrenar Random Forest, XGBoost o regresión logística con los parámetros elegidos y compararlos con el coste de Scania; resultados de la red neuronal de secuencias (08) |
-| 🚦 ¿A cuántos camiones avisar? | Coste, fallos detectados y avisos según la capacidad del taller, y semáforo |
-| 🔮 Predicción (API) | Subir las lecturas de uno o varios camiones y obtener su riesgo a través de BentoML |
+La app separa a sus **dos usuarios**: el bloque de **operación** es lo que usaría un jefe de taller y lo que se desplegaría junto con la API; el de **análisis** sirve para entender y mejorar el modelo.
+
+| Bloque | Página | Qué permite |
+|---|---|---|
+| | 🏠 Inicio | Resumen del problema, de los resultados y de cómo se usa la app |
+| **Operación** (taller) | 🔮 Predicción y lista de revisión | Subir las lecturas en bruto de la flota; la API de BentoML devuelve la probabilidad, el semáforo y la acción de cada camión. El taller indica **cuántos camiones puede revisar** y la app marca los de más riesgo, estima los fallos esperados entre ellos y descarga la **lista de revisión** |
+| | 🚦 ¿A cuántos camiones avisar? | Coste, fallos detectados y avisos según la capacidad del taller, y qué significa cada color del semáforo |
+| **Análisis** (datos) | 🔎 Exploración de la flota | Distribución de cada variable en camiones reparados y no reparados, correlaciones y tasa de fallo por especificación, con filtros |
+| | ⏱️ Fallos en el tiempo | Curvas de supervivencia por grupos y evolución de las variables antes del fallo |
+| | 🧩 Perfiles de uso | K-Means interactivo (K y variables a elegir) con silhouette, PCA y tasa de fallo por perfil |
+| | 🤖 Entrenar y comparar modelos | Entrenar Random Forest, XGBoost o regresión logística con los parámetros elegidos y compararlos con el coste de Scania; resultados de la red neuronal de secuencias (08) |
 
 ---
 

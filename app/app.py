@@ -3,9 +3,10 @@
 Arrancar desde la raíz del repo (con la API de BentoML arrancada para la página de predicción):
     streamlit run app/app.py
 
-Páginas:
-    Inicio · Exploración de la flota · Fallos en el tiempo · Perfiles de uso (K-Means)
-    · Entrenar y comparar modelos · ¿A cuántos camiones avisar? · Predicción (API BentoML)
+Páginas, en dos bloques:
+    Operación (taller): Predicción y lista de revisión (API BentoML) · ¿A cuántos camiones avisar?
+    Análisis: Exploración de la flota · Fallos en el tiempo · Perfiles de uso (K-Means)
+              · Entrenar y comparar modelos (incluye la red neuronal del notebook 08)
 """
 from __future__ import annotations
 
@@ -39,6 +40,8 @@ MOD = data.PROCESSED / "modelo"
 COLORES = {"rojo": "#e74c3c", "naranja": "#f39c12", "amarillo": "#f1c40f", "verde": "#27ae60"}
 EMOJI = {"rojo": "🔴", "naranja": "🟠", "amarillo": "🟡", "verde": "🟢"}
 COLOR_FALLO = {0: "#6baed6", 1: "#e6550d"}
+# Tasa de fallo próximo por color del semáforo, medida en test (notebook 06)
+TASA_SEMAFORO = {"rojo": 11.3, "naranja": 4.8, "amarillo": 3.1, "verde": 1.5}
 RITMOS = [f"{c}_ritmo" for c in data.COUNTERS]
 FORMAS = [f"{h}_{m}" for h in data.HISTOGRAMS for m in ("centro", "entropia")]
 
@@ -71,6 +74,11 @@ def probabilidades(conjunto: str) -> tuple[np.ndarray, np.ndarray]:
     return df["class_label"].to_numpy(), f["modelo"].predict_proba(df[f["columnas"]])[:, 1]
 
 
+def pct(x: float, dec: int = 1) -> str:
+    """Porcentaje en formato español: 0.096 -> '9,6 %'."""
+    return f"{x * 100:.{dec}f} %".replace(".", ",")
+
+
 def fig_ax(w=9, h=4):
     return plt.subplots(figsize=(w, h))
 
@@ -96,19 +104,23 @@ def pagina_inicio():
     vt = camiones()
     c = st.columns(4)
     c[0].metric("Camiones (train)", f"{len(vt):,}".replace(",", "."))
-    c[1].metric("Reparados en train", f"{vt['fallo'].mean():.1%}")
+    c[1].metric("Reparados en train", pct(vt["fallo"].mean()))
     c[2].metric("Ahorro en test", "31 %", help="Frente a no avisar nunca (IC 95 %: 19-40 %), notebook 06")
     c[3].metric("ROC-AUC en test", "0,70", help="IC 95 %: 0,66-0,74")
     st.subheader("Cómo se usa esta app")
     st.markdown("""
-| Página | Qué responde |
-|---|---|
-| **Exploración de la flota** | Cómo son las variables, cómo se relacionan y qué configuraciones fallan más |
-| **Fallos en el tiempo** | Cuándo falla el componente y qué cambia antes del fallo |
-| **Perfiles de uso** | Qué tipos de uso hay (K-Means) y cuál falla más |
-| **Entrenar y comparar modelos** | Entrenar modelos con los parámetros que elijas y compararlos con el coste de Scania; resultado de la red neuronal de secuencias |
-| **¿A cuántos camiones avisar?** | Cuánto se ahorra según la capacidad del taller; el semáforo |
-| **Predicción** | Subir las lecturas de un camión y obtener su riesgo con la API de BentoML |
+La app tiene **dos bloques**, para dos usuarios distintos:
+
+| Bloque | Página | Qué responde |
+|---|---|---|
+| **Operación** (jefe de taller) | **Predicción y lista de revisión** | Sube las lecturas de la flota y obtén, con la API de BentoML, qué camiones revisar esta semana según la capacidad del taller |
+| | **¿A cuántos camiones avisar?** | Cuánto se ahorra según la capacidad del taller; qué significa cada color del semáforo |
+| **Análisis** (equipo de datos) | **Exploración de la flota** | Cómo son las variables, cómo se relacionan y qué configuraciones fallan más |
+| | **Fallos en el tiempo** | Cuándo falla el componente y qué cambia antes del fallo |
+| | **Perfiles de uso** | Qué tipos de uso hay (K-Means) y cuál falla más |
+| | **Entrenar y comparar modelos** | Entrenar modelos con los parámetros que elijas y compararlos con el coste de Scania; resultado de la red neuronal de secuencias |
+
+Lo que se desplegaría en producción es el bloque de **operación** junto con la API; el de análisis sirve para entender y mejorar el modelo.
 """)
     st.subheader("Hallazgos principales")
     st.markdown("""
@@ -126,7 +138,7 @@ def pagina_exploracion():
     apps = sorted(vt["Spec_7"].astype(str).unique())
     sel_apps = st.sidebar.multiselect(f"Filtrar por {etq('Spec_7')}", apps, default=apps)
     vt = vt[vt["Spec_7"].astype(str).isin(sel_apps)]
-    st.caption(f"{len(vt):,} camiones seleccionados · {vt['fallo'].mean():.1%} reparados".replace(",", "."))
+    st.caption(f"{len(vt):,} camiones seleccionados".replace(",", ".") + f" · {pct(vt['fallo'].mean())} reparados")
 
     t1, t2, t3 = st.tabs(["Variables", "Correlaciones", "Especificaciones"])
     with t1:
@@ -258,7 +270,7 @@ def pagina_perfiles():
     c = st.columns(3)
     c[0].metric("Silhouette", f"{sil:.3f}", help="De −1 a 1: más alto = grupos mejor separados. En el notebook 07, K=2 da 0,36 y el resto ≤ 0,17.")
     c[1].metric("Inercia", f"{km.inertia_:,.0f}".replace(",", "."))
-    c[2].metric("Grupo más pequeño", f"{np.bincount(lab).min() / len(lab):.1%}")
+    c[2].metric("Grupo más pequeño", pct(np.bincount(lab).min() / len(lab)))
 
     pca = PCA(2, random_state=42).fit(Z)
     P = pca.transform(Z)
@@ -370,8 +382,8 @@ def pagina_modelos():
         c[0].metric("Coste en validación", f"{m['coste']:,}".replace(",", "."),
                     f"-{m['ahorro vs no avisar (%)']:.0f} % vs no avisar", delta_color="inverse")
         c[1].metric("ROC-AUC", f"{m['ROC-AUC']:.3f}")
-        c[2].metric("Fallos detectados", f"{m['recall (fallo)']:.0%}")
-        c[3].metric("Flota avisada", f"{m['avisos'] / len(y_val):.0%}")
+        c[2].metric("Fallos detectados", pct(m["recall (fallo)"], 0))
+        c[3].metric("Flota avisada", pct(m["avisos"] / len(y_val), 0))
         a, b = st.columns(2)
         fig, ax = fig_ax(5.5, 4.5)
         ev.grafico_confusion(y_val, pred, ax=ax)
@@ -476,10 +488,10 @@ def pagina_umbral():
     c = st.columns(4)
     c[0].metric("Coste", f"{m['coste']:,}".replace(",", "."), f"-{m['ahorro vs no avisar (%)']:.0f} % vs no avisar",
                 delta_color="inverse")
-    c[1].metric("Fallos detectados", f"{m['recall (fallo)']:.0%}", f"{((pred > 0) & (y > 0)).sum()} de {(y > 0).sum()}",
+    c[1].metric("Fallos detectados", pct(m["recall (fallo)"], 0), f"{((pred > 0) & (y > 0)).sum()} de {(y > 0).sum()}",
                 delta_color="off")
     c[2].metric("Camiones avisados", f"{(pred > 0).sum():,}".replace(",", "."))
-    c[3].metric("Avisos que aciertan", f"{m['precision (fallo)']:.1%}")
+    c[3].metric("Avisos que aciertan", pct(m["precision (fallo)"]))
 
     caps = np.linspace(.01, .80, 80)
     coste_c = [ev.coste_total(y, ev.binario_a_clase(p >= np.quantile(p, 1 - k))) for k in caps]
@@ -519,7 +531,7 @@ def pagina_umbral():
 
 
 def pagina_prediccion():
-    st.title("🔮 Predicción con la API de BentoML")
+    st.title("🔮 Predicción y lista de revisión")
     url = st.sidebar.text_input("URL de la API", "http://localhost:3000")
     try:
         info = requests.post(f"{url}/info", json={}, timeout=5).json()
@@ -565,23 +577,49 @@ def pagina_prediccion():
 
     if "prediccion" in st.session_state:
         res, ms = st.session_state["prediccion"]
-        st.caption(f"{len(res)} camiones en {ms:.0f} ms")
+        st.caption(f"{len(res)} camiones puntuados por la API en {ms:.0f} ms")
         c = st.columns(4)
         for col, k in zip(c, COLORES):
             col.metric(f"{EMOJI[k]} {k.capitalize()}", int((res["semaforo"] == k).sum()))
-        vista = res.assign(semaforo=res["semaforo"].map(lambda k: f"{EMOJI[k]} {k}"))
-        st.dataframe(vista[["vehicle_id", "semaforo", "probabilidad_fallo", "nivel", "accion",
+
+        st.subheader("🔧 Lista de revisión")
+        n_min = int(res["avisar_minimo_coste"].sum())
+        n = int(st.number_input(
+            "¿Cuántos camiones puede revisar el taller?", min_value=0, max_value=len(res),
+            value=min(n_min, len(res)), step=1,
+            help="Se revisan los de más riesgo primero. El valor inicial es el que recomienda el criterio de "
+                 "mínimo coste de Scania; bájalo si el taller no llega."))
+        res = res.reset_index(drop=True).assign(revisar=lambda d: d.index < n)
+        rev = res[res["revisar"]]
+        esperados = rev["semaforo"].map(TASA_SEMAFORO).sum() / 100
+        c = st.columns(3)
+        c[0].metric("Camiones a revisar", f"{n} de {len(res)}", f"{pct(n / max(len(res), 1), 0)} de la flota",
+                    delta_color="off")
+        c[1].metric("De ellos, en rojo o naranja", int(rev["semaforo"].isin(["rojo", "naranja"]).sum()))
+        c[2].metric("Fallos esperados entre los revisados", f"≈ {esperados:.1f}".replace(".", ","),
+                    help="Suma de la tasa de fallo de cada color medida en test (rojo 11,3 %, naranja 4,8 %, "
+                         "amarillo 3,1 %, verde 1,5 %). Es una estimación, no una predicción por camión.")
+        if n < n_min:
+            st.warning(f"El mínimo coste recomienda revisar {n_min} camiones; con {n} quedan sin revisar "
+                       f"{n_min - n} con riesgo suficiente para compensar la revisión.")
+        vista = res.assign(semaforo=res["semaforo"].map(lambda k: f"{EMOJI[k]} {k}"),
+                           revisar=res["revisar"].map({True: "✅ revisar", False: ""}))
+        st.dataframe(vista[["revisar", "vehicle_id", "semaforo", "probabilidad_fallo", "nivel", "accion",
                             "avisar_minimo_coste", "lecturas", "ultimo_time_step"]],
                      hide_index=True)
+        a, b = st.columns(2)
+        a.download_button("Descargar lista de revisión (CSV)", rev.to_csv(index=False).encode(),
+                          "lista_revision.csv", "text/csv", type="primary", disabled=rev.empty)
+        b.download_button("Descargar todos los resultados (CSV)", res.to_csv(index=False).encode(),
+                          "predicciones.csv", "text/csv")
         vid = st.selectbox("Ver un camión", res["vehicle_id"])
         fila = res[res["vehicle_id"] == vid].iloc[0]
         st.markdown(f"### {EMOJI[fila['semaforo']]} Camión {vid}: {fila['nivel']}")
         st.progress(float(fila["probabilidad_fallo"]), text=f"Probabilidad de fallo en las próximas 48 time_step: "
-                    f"{fila['probabilidad_fallo']:.0%}")
+                    f"{pct(fila['probabilidad_fallo'], 0)}")
         st.markdown(f"**Acción recomendada:** {fila['accion']}  \n"
                     f"Con el criterio de mínimo coste {'**sí**' if fila['avisar_minimo_coste'] else '**no**'} "
                     f"se avisaría · {fila['lecturas']} lecturas, la última en el time_step {fila['ultimo_time_step']:.0f}")
-        st.download_button("Descargar resultados (CSV)", res.to_csv(index=False).encode(), "predicciones.csv", "text/csv")
     with st.expander("Cómo funciona por dentro"):
         st.markdown("Streamlit envía los dos CSV a `POST /predecir_csv`. El servicio de BentoML carga del *model store* "
                     "la limpieza ajustada en train, la selección de variables del EDA y el Random Forest; limpia las "
@@ -591,15 +629,17 @@ def pagina_prediccion():
         st.json(info, expanded=False)
 
 
-PAGINAS = {
-    "🏠 Inicio": pagina_inicio,
-    "🔎 Exploración de la flota": pagina_exploracion,
-    "⏱️ Fallos en el tiempo": pagina_tiempo,
-    "🧩 Perfiles de uso": pagina_perfiles,
-    "🤖 Entrenar y comparar modelos": pagina_modelos,
-    "🚦 ¿A cuántos camiones avisar?": pagina_umbral,
-    "🔮 Predicción (API)": pagina_prediccion,
-}
-pagina = st.sidebar.radio("Página", list(PAGINAS))
-st.sidebar.divider()
-PAGINAS[pagina]()
+navegacion = st.navigation({
+    "": [st.Page(pagina_inicio, title="Inicio", icon="🏠", default=True)],
+    "Operación (taller)": [
+        st.Page(pagina_prediccion, title="Predicción y lista de revisión", icon="🔮"),
+        st.Page(pagina_umbral, title="¿A cuántos camiones avisar?", icon="🚦"),
+    ],
+    "Análisis": [
+        st.Page(pagina_exploracion, title="Exploración de la flota", icon="🔎"),
+        st.Page(pagina_tiempo, title="Fallos en el tiempo", icon="⏱️"),
+        st.Page(pagina_perfiles, title="Perfiles de uso", icon="🧩"),
+        st.Page(pagina_modelos, title="Entrenar y comparar modelos", icon="🤖"),
+    ],
+})
+navegacion.run()

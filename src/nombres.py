@@ -2,7 +2,7 @@
 
 Scania no publica qué mide cada variable, en qué rango está cada intervalo de los
 histogramas ni la unidad de time_step. Este módulo les da una INTERPRETACIÓN ILUSTRATIVA
-(aprobada por el profesor) para que el notebook y la app se lean mejor:
+para que el notebook y la app se lean mejor:
 
   * VARIABLES: nombre de cada contador, histograma y especificación.
   * INTERVALOS: rango con unidades de cada intervalo de los 6 histogramas.
@@ -33,7 +33,7 @@ import re
 
 AVISO = ("Las variables del dataset están anonimizadas por Scania. Los nombres, los rangos "
          "con unidades y la equivalencia de time_step en días son una interpretación "
-         "ilustrativa, aprobada por el profesor, para facilitar la lectura; no son el "
+         "ilustrativa para facilitar la lectura; no son el "
          "significado real.")
 
 # id -> (nombre largo, nombre corto, confianza, justificación a partir del EDA)

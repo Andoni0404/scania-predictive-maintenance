@@ -204,9 +204,12 @@ La **API** recibe las lecturas *en bruto* de un camión y aplica exactamente el 
 
 <table>
 <tr>
-<td width="33%"><img src="reports/figures/app_capacidad.jpg" alt="Capacidad del taller"><p align="center"><sub><b>¿A cuántos camiones avisar?</b><br>Coste y fallos detectados según la capacidad del taller</sub></p></td>
-<td width="33%"><img src="reports/figures/app_perfiles.jpg" alt="Perfiles de uso"><p align="center"><sub><b>Perfiles de uso</b><br>K-Means interactivo con silhouette y PCA</sub></p></td>
-<td width="33%"><img src="reports/figures/app_prediccion.jpg" alt="Predicción con la API"><p align="center"><sub><b>Predicción</b><br>Sube las lecturas de la flota y la API de BentoML devuelve el riesgo de cada camión</sub></p></td>
+<td width="50%"><img src="reports/figures/app_inicio.jpg" alt="Inicio de la app"><p align="center"><sub><b>Inicio</b><br>El menú separa la operación (taller) del análisis</sub></p></td>
+<td width="50%"><img src="reports/figures/app_lista_revision.jpg" alt="Lista de revisión"><p align="center"><sub><b>Predicción y lista de revisión</b><br>La API puntúa la flota y el taller elige cuántos camiones revisar</sub></p></td>
+</tr>
+<tr>
+<td width="50%"><img src="reports/figures/app_capacidad.jpg" alt="Capacidad del taller"><p align="center"><sub><b>¿A cuántos camiones avisar?</b><br>Coste y fallos detectados según la capacidad del taller</sub></p></td>
+<td width="50%"><img src="reports/figures/app_perfiles.jpg" alt="Perfiles de uso"><p align="center"><sub><b>Perfiles de uso</b><br>K-Means interactivo con silhouette y PCA</sub></p></td>
 </tr>
 </table>
 
